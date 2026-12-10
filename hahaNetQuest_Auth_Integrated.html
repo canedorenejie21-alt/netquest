@@ -1100,7 +1100,7 @@
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
                 onClick={() => setSelectedDeviceId(null)}
-                className={`flex-1 relative overflow-x-auto overflow-y-hidden bg-slate-950 min-w-[1400px] topology-scroll ${
+                className={`flex-1 relative overflow-x-auto overflow-y-hidden bg-slate-950 topology-scroll ${
                   showGrid ? 'bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px]' : ''
                 }`}
                 onWheel={(e) => {
@@ -1108,6 +1108,8 @@
                   e.currentTarget.scrollLeft += e.deltaY;
                 }}
               >
+                {/* Horizontal scroll spacer (ensures scrollable width) */}
+                <div style={{ width: 1400, height: 1, position: 'absolute', top: 0, left: 0, pointerEvents: 'none' }} />
                 
                 {/* SVG CABLE CONNECTIONS LAYER */}
                 <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
