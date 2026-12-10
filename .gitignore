@@ -1,4 +1,18 @@
-backend/venv/
+# Python
 __pycache__/
 *.pyc
+.venv/
+venv/
+
+# Environment secrets
 .env
+.env.*
+
+# Node
+node_modules/
+
+# Editors
+.vscode/
+
+# System files
+.DS_Store
