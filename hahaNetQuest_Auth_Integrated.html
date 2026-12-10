@@ -431,6 +431,9 @@
       const [isWiringMode, setIsWiringMode] = useState(false);
       const [wiringSourceId, setWiringSourceId] = useState(null);
       const [showGrid, setShowGrid] = useState(true);
+      const [zoom, setZoom] = useState(1);
+      const MIN_ZOOM = 0.25;
+      const MAX_ZOOM = 2.0;
       const [authToken, setAuthToken] = useState(() => sessionStorage.getItem('netquest_access_token'));
       const [showAuthModal, setShowAuthModal] = useState(() => !sessionStorage.getItem('netquest_access_token'));
       const [authInputName, setAuthInputName] = useState('');
@@ -577,16 +580,16 @@
         const rect = canvasRef.current.getBoundingClientRect();
         setDraggingId(dev.id);
         setDragOffset({
-          x: (e.clientX - rect.left) - dev.x,
-          y: (e.clientY - rect.top) - dev.y
+          x: ((e.clientX - rect.left) / zoom) - dev.x,
+          y: ((e.clientY - rect.top) / zoom) - dev.y
         });
       };
 
       const handleMouseMove = (e) => {
         if (!draggingId || !canvasRef.current) return;
         const rect = canvasRef.current.getBoundingClientRect();
-        const newX = Math.max(20, Math.min(rect.width - 90, (e.clientX - rect.left) - dragOffset.x));
-        const newY = Math.max(20, Math.min(rect.height - 90, (e.clientY - rect.top) - dragOffset.y));
+        const newX = Math.max(20, Math.min((rect.width / zoom) - 90, ((e.clientX - rect.left) / zoom) - dragOffset.x));
+        const newY = Math.max(20, Math.min((rect.height / zoom) - 90, ((e.clientY - rect.top) / zoom) - dragOffset.y));
 
         setDevices(prev => prev.map(d => d.id === draggingId ? { ...d, x: newX, y: newY } : d));
       };
@@ -642,6 +645,30 @@
         setWiringSourceId(null);
         setIsWiringMode(false);
         setStatusMessage("Reset canvas to default topology.");
+      };
+
+      const zoomIn = () => setZoom(z => Math.min(MAX_ZOOM, +(z + 0.25).toFixed(2)));
+      const zoomOut = () => setZoom(z => Math.max(MIN_ZOOM, +(z - 0.25).toFixed(2)));
+      const zoomReset = () => setZoom(1);
+      const fitToScreen = () => {
+        if (!canvasRef.current || devices.length === 0) { setZoom(1); return; }
+        const rect = canvasRef.current.getBoundingClientRect();
+        const pad = 60;
+        const xs = devices.map(d => d.x);
+        const ys = devices.map(d => d.y);
+        const minX = Math.min(...xs) - pad;
+        const minY = Math.min(...ys) - pad;
+        const maxX = Math.max(...xs.map((x, i) => x + 70)) + pad;
+        const maxY = Math.max(...ys.map((y, i) => y + 70)) + pad;
+        const contentW = Math.max(1, maxX - minX);
+        const contentH = Math.max(1, maxY - minY);
+        const scale = Math.min(rect.width / contentW, rect.height / contentH);
+        const clamped = Math.max(MIN_ZOOM, Math.min(scale, MAX_ZOOM));
+        setZoom(+clamped.toFixed(2));
+        const cx = (minX + contentW / 2) * clamped;
+        const cy = (minY + contentH / 2) * clamped;
+        canvasRef.current.scrollLeft = Math.max(0, cx - rect.width / 2);
+        canvasRef.current.scrollTop = Math.max(0, cy - rect.height / 2);
       };
 
       const resetMissions = () => {
@@ -1104,15 +1131,22 @@
                   showGrid ? 'bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px]' : ''
                 }`}
                 onWheel={(e) => {
+                  if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    const delta = e.deltaY > 0 ? -0.1 : 0.1;
+                    setZoom(z => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, +(z + delta).toFixed(2))));
+                    return;
+                  }
                   if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
                   e.currentTarget.scrollLeft += e.deltaY;
                 }}
               >
-                {/* Horizontal scroll spacer (ensures scrollable width) */}
-                <div style={{ width: 1400, height: 1, position: 'absolute', top: 0, left: 0, pointerEvents: 'none' }} />
-                
-                {/* SVG CABLE CONNECTIONS LAYER */}
-                <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
+                <div style={{ zoom: zoom, transition: 'zoom 0.15s ease', position: 'relative', width: '100%', height: '100%', minWidth: 1400, minHeight: 600 }}>
+                  {/* Horizontal scroll spacer (ensures scrollable width) */}
+                  <div style={{ width: 1400, height: 1, position: 'absolute', top: 0, left: 0, pointerEvents: 'none' }} />
+                  
+                  {/* SVG CABLE CONNECTIONS LAYER */}
+                  <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
                   {connections.map((conn) => {
                     const devFrom = devices.find(d => d.id === conn.from);
                     const devTo = devices.find(d => d.id === conn.to);
@@ -1173,6 +1207,8 @@
                     </div>
                   );
                 })}
+
+                </div>
 
                 {/* WATERMARK */}
                 <div className="absolute bottom-3 left-4 bg-slate-900/90 border border-slate-800 text-slate-400 text-[11px] px-3 py-1 rounded-lg font-mono-code">
@@ -1330,6 +1366,15 @@
                 </div>
               </div>
             )}
+
+          {/* ZOOM CONTROLS */}
+          <div className="absolute bottom-4 left-4 z-20 flex items-center gap-1 bg-slate-900/90 border border-slate-700 rounded-lg px-2 py-1.5 shadow-lg backdrop-blur-sm">
+            <button onClick={zoomOut} className="w-7 h-7 flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold transition" title="Zoom Out">−</button>
+            <span className="text-xs font-mono-code text-cyan-300 w-12 text-center">{Math.round(zoom * 100)}%</span>
+            <button onClick={zoomIn} className="w-7 h-7 flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold transition" title="Zoom In">+</button>
+            <button onClick={zoomReset} className="px-2 h-7 flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold transition" title="Reset Zoom">100%</button>
+            <button onClick={fitToScreen} className="px-2 h-7 flex items-center justify-center rounded bg-purple-700 hover:bg-purple-600 text-white text-[10px] font-bold transition" title="Fit to Screen">Fit</button>
+          </div>
 
           </div>
 
