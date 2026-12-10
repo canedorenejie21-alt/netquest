@@ -100,6 +100,25 @@
     ::-webkit-scrollbar-thumb:hover {
       background: #475569;
     }
+    /* Horizontal scrollbar for topology canvas */
+    .topology-scroll::-webkit-scrollbar {
+      height: 10px;
+    }
+    .topology-scroll::-webkit-scrollbar-track {
+      background: #0f172a;
+      border-radius: 5px;
+    }
+    .topology-scroll::-webkit-scrollbar-thumb {
+      background: #475569;
+      border-radius: 5px;
+    }
+    .topology-scroll::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+    .topology-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: #475569 #0f172a;
+    }
   </style>
 </head>
 <body class="h-screen w-screen flex flex-col">
@@ -1081,9 +1100,13 @@
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
                 onClick={() => setSelectedDeviceId(null)}
-                className={`flex-1 relative overflow-hidden bg-slate-950 ${
+                className={`flex-1 relative overflow-x-auto overflow-y-hidden bg-slate-950 min-w-[1400px] topology-scroll ${
                   showGrid ? 'bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px]' : ''
                 }`}
+                onWheel={(e) => {
+                  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+                  e.currentTarget.scrollLeft += e.deltaY;
+                }}
               >
                 
                 {/* SVG CABLE CONNECTIONS LAYER */}
