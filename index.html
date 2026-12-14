@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NetQuest - Gamified Networking Learning & Simulation</title>
+  
+  <!-- React & ReactDOM -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  
+  <!-- Babel Compiler -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  
+  <!-- Canvas Confetti -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Fira+Code:wght@400;500;600&display=swap');
+    
+    * {
+      user-select: none;
+    }
+    
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0b0d14;
+      color: #f8fafc;
+      overflow: hidden;
+    }
+
+    .font-mono-code {
+      font-family: 'Fira Code', monospace;
+    }
+
+    /* Cable Line Dash Animation */
+    @keyframes dashFlow {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+
+    .cable-pulse {
+      stroke-dasharray: 6, 6;
+      animation: dashFlow 0.8s linear infinite;
+    }
+
+    /* Packet pulse movement */
+    @keyframes packetMove {
+      0% { offset-distance: 0%; opacity: 1; }
+      90% { opacity: 1; }
+      100% { offset-distance: 100%; opacity: 0; }
+    }
+
+    /* Status LED Blink */
+    @keyframes ledBlink {
+      0%, 100% { opacity: 0.3; }
+      50% { opacity: 1; filter: drop-shadow(0 0 4px currentColor); }
+    }
+
+    .animate-led {
+      animation: ledBlink 1.2s ease-in-out infinite;
+    }
+
+    /* Ring Pulse */
+    @keyframes ringPulse {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      50% { transform: scale(1.15); opacity: 0.4; }
+      100% { transform: scale(0.95); opacity: 0.8; }
+    }
+
+    .selected-ring {
+      animation: ringPulse 2s ease-in-out infinite;
+    }
+    
+    /* Terminal CRT scanline effect */
+    .crt-screen {
+      background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.3) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
+      background-size: 100% 3px, 6px 100%;
+    }
+
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    /* Horizontal scrollbar for topology canvas */
+    .topology-scroll::-webkit-scrollbar {
+      height: 10px;
+    }
+    .topology-scroll::-webkit-scrollbar-track {
+      background: #0f172a;
+      border-radius: 5px;
+    }
+    .topology-scroll::-webkit-scrollbar-thumb {
+      background: #475569;
+      border-radius: 5px;
+    }
+    .topology-scroll::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+    .topology-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: #475569 #0f172a;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+  <div id="root" class="h-full w-full flex flex-col"></div>
+
+  <script src="config.js"></script>
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // --- SVG DEVICE GRAPHICS ---
+    const RouterSVG = ({ selected = false, active = true }) => (
+      <svg width="68" height="68" viewBox="0 0 140 140" className="drop-shadow-lg">
+        <defs>
+          <linearGradient id="rtrGradMain" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#00c0eb" />
+            <stop offset="100%" stopColor="#007a99" />
+          </linearGradient>
+          <linearGradient id="rtrGradSide" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#006b85" />
+            <stop offset="100%" stopColor="#003d4c" />
+          </linearGradient>
+        </defs>
+        {selected && (
+          <ellipse cx="70" cy="70" rx="60" ry="32" fill="none" stroke="#a855f7" strokeWidth="4" className="selected-ring" />
+        )}
+        <g transform="translate(0, 5)">
+          <ellipse cx="70" cy="78" rx="54" ry="24" fill="url(#rtrGradSide)" />
+          <rect x="16" y="52" width="108" height="26" fill="url(#rtrGradSide)" rx="2" />
+          <ellipse cx="70" cy="52" rx="54" ry="24" fill="url(#rtrGradMain)" stroke="#38bdf8" strokeWidth="2" />
+          
+          <g stroke="#ffffff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" fill="none">
+            <path d="M 45 52 L 95 52" />
+            <path d="M 70 34 L 70 70" />
+            <path d="M 52 46 L 45 52 L 52 58" />
+            <path d="M 88 46 L 95 52 L 88 58" />
+            <path d="M 64 40 L 70 34 L 76 40" />
+            <path d="M 64 64 L 70 70 L 76 64" />
+          </g>
+
+          {active && (
+            <>
+              <circle cx="34" cy="72" r="2.5" fill="#10b981" className="animate-led" />
+              <circle cx="44" cy="72" r="2.5" fill="#3b82f6" className="animate-led" style={{ animationDelay: '0.3s' }} />
+            </>
+          )}
+        </g>
+      </svg>
+    );
+
+    const SwitchSVG = ({ selected = false, active = true }) => (
+      <svg width="68" height="68" viewBox="0 0 140 140" className="drop-shadow-lg">
+        <defs>
+          <linearGradient id="swGradFront" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#0284c7" />
+            <stop offset="100%" stopColor="#0369a1" />
+          </linearGradient>
+          <linearGradient id="swGradTop" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#38bdf8" />
+            <stop offset="100%" stopColor="#0284c7" />
+          </linearGradient>
+        </defs>
+        {selected && (
+          <rect x="10" y="25" width="120" height="85" rx="10" fill="none" stroke="#a855f7" strokeWidth="4" className="selected-ring" />
+        )}
+        <g transform="translate(10, 20)">
+          <polygon points="10,20 110,20 120,5 20,5" fill="url(#swGradTop)" stroke="#7dd3fc" strokeWidth="1" />
+          <polygon points="110,20 120,5 120,60 110,75" fill="#075985" />
+          <rect x="10" y="20" width="100" height="55" rx="4" fill="url(#swGradFront)" stroke="#38bdf8" strokeWidth="1.5" />
+          
+          <g fill="#0f172a" stroke="#0284c7" strokeWidth="0.8">
+            <rect x="20" y="32" width="70" height="14" rx="2" />
+            {active && (
+              <g fill="#10b981" className="animate-led">
+                <circle cx="26" cy="39" r="1.5" />
+                <circle cx="34" cy="39" r="1.5" fill="#ef4444" />
+                <circle cx="42" cy="39" r="1.5" />
+                <circle cx="50" cy="39" r="1.5" />
+                <circle cx="58" cy="39" r="1.5" fill="#f59e0b" />
+                <circle cx="66" cy="39" r="1.5" />
+                <circle cx="74" cy="39" r="1.5" />
+                <circle cx="82" cy="39" r="1.5" />
+              </g>
+            )}
+          </g>
+          
+          <rect x="20" y="54" width="70" height="10" rx="1.5" fill="#0c4a6e" />
+        </g>
+      </svg>
+    );
+
+    const PcSVG = ({ selected = false, active = true }) => (
+      <svg width="68" height="68" viewBox="0 0 140 140" className="drop-shadow-lg">
+        {selected && (
+          <rect x="15" y="10" width="110" height="110" rx="12" fill="none" stroke="#a855f7" strokeWidth="4" className="selected-ring" />
+        )}
+        <g transform="translate(15, 10)">
+          <ellipse cx="55" cy="92" rx="28" ry="7" fill="#334155" />
+          <rect x="48" y="82" width="14" height="12" fill="#1e293b" />
+          
+          <rect x="10" y="10" width="90" height="72" rx="6" fill="#475569" stroke="#94a3b8" strokeWidth="2" />
+          <rect x="18" y="17" width="74" height="58" rx="4" fill="#0f172a" stroke="#000000" strokeWidth="2" />
+          <rect x="22" y="21" width="66" height="50" rx="3" fill="#06b6d4" opacity="0.8" />
+          <path d="M 26 32 L 42 32 M 26 40 L 58 40 M 26 48 L 48 48" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
+          
+          {active && <circle cx="92" cy="75" r="2" fill="#10b981" className="animate-led" />}
+          
+          <ellipse cx="55" cy="104" rx="45" ry="6" fill="#000000" opacity="0.4" />
+        </g>
+      </svg>
+    );
+
+    // --- INITIAL DEFAULT TOPOLOGY & MISSIONS ---
+    const DEFAULT_DEVICES = [
+      { id: 'RouterA', type: 'router', x: 280, y: 80, name: 'RouterA', ip: '192.168.1.1', mask: '255.255.255.0', gateway: '' },
+      { id: 'RouterB', type: 'router', x: 500, y: 80, name: 'RouterB', ip: '192.168.2.1', mask: '255.255.255.0', gateway: '' },
+      { id: 'SwitchA', type: 'switch', x: 280, y: 200, name: 'SwitchA', ip: '', mask: '', gateway: '' },
+      { id: 'SwitchB', type: 'switch', x: 500, y: 200, name: 'SwitchB', ip: '', mask: '', gateway: '' },
+      { id: 'PC1', type: 'pc', x: 200, y: 340, name: 'PC1', ip: '192.168.1.10', mask: '255.255.255.0', gateway: '192.168.1.1' },
+      { id: 'PC2', type: 'pc', x: 330, y: 340, name: 'PC2', ip: '192.168.1.11', mask: '255.255.255.0', gateway: '192.168.1.1' },
+      { id: 'PC3', type: 'pc', x: 450, y: 340, name: 'PC3', ip: '192.168.2.10', mask: '255.255.255.0', gateway: '192.168.2.1' },
+      { id: 'PC4', type: 'pc', x: 580, y: 340, name: 'PC4', ip: '192.168.2.11', mask: '255.255.255.0', gateway: '192.168.2.1' }
+    ];
+
+    const DEFAULT_CONNECTIONS = [
+      { id: 'c1', from: 'RouterA', to: 'RouterB', type: 'serial', color: '#facc15' },
+      { id: 'c2', from: 'RouterA', to: 'SwitchA', type: 'ethernet', color: '#ef4444' },
+      { id: 'c3', from: 'RouterB', to: 'SwitchB', type: 'ethernet', color: '#ef4444' },
+      { id: 'c4', from: 'SwitchA', to: 'PC1', type: 'ethernet', color: '#ef4444' },
+      { id: 'c5', from: 'SwitchA', to: 'PC2', type: 'ethernet', color: '#ef4444' },
+      { id: 'c6', from: 'SwitchB', to: 'PC3', type: 'ethernet', color: '#ef4444' },
+      { id: 'c7', from: 'SwitchB', to: 'PC4', type: 'ethernet', color: '#ef4444' }
+    ];
+
+    const MISSIONS_CATALOG = [
+      {
+        id: 'm1',
+        title: 'Mission 1: Data Link Basics',
+        reward: 100,
+        unlocked: true,
+        completed: false,
+        desc: 'Connect 3 PCs to the same switch and configure them in 192.168.1.0/24.',
+        tasks: [
+          '3 PCs connected to the same switch (L2 segment)',
+          'Each PC IP in 192.168.1.0/24 (e.g., 192.168.1.10-12)',
+          'Subnet mask 255.255.255.0 on each PC'
+        ]
+      },
+      {
+        id: 'm2',
+        title: 'Mission 2: Default Gateway',
+        reward: 120,
+        unlocked: false,
+        completed: false,
+        desc: 'Place a router on the LAN: give it 192.168.1.1/24 and set it as the PCs’ default gateway.',
+        tasks: [
+          'Router has IP 192.168.1.1, mask 255.255.255.0',
+          'Router connected to the same switch segment as the PCs',
+          'At least 2 PCs use gateway 192.168.1.1'
+        ]
+      },
+      {
+        id: 'm3',
+        title: 'Mission 3: Two Subnets & Routing',
+        reward: 150,
+        unlocked: false,
+        completed: false,
+        desc: 'Build two LANs joined by a router so hosts on different subnets can be routed.',
+        tasks: [
+          'Subnet A: PCs in 192.168.1.0/24, gateway 192.168.1.1',
+          'Subnet B: PCs in 192.168.2.0/24, gateway 192.168.2.1',
+          'One router has 192.168.1.1/24 and 192.168.2.1/24 and links both segments',
+          'At least 1 PC per subnet with correct gateway'
+        ]
+      },
+      {
+        id: 'm4',
+        title: 'Mission 4: Subnetting & CIDR (/25)',
+        reward: 180,
+        unlocked: false,
+        completed: false,
+        desc: 'Split 192.168.1.0/24 into two /25 networks and place hosts in each.',
+        tasks: [
+          'At least 1 host in 192.168.1.0/25 (mask 255.255.255.128, IP .1-.126)',
+          'At least 1 host in 192.168.1.128/25 (mask 255.255.255.128, IP .129-.254)',
+          'Masks set to 255.255.255.128'
+        ]
+      },
+      {
+        id: 'm5',
+        title: 'Mission 5: Troubleshoot — Wrong Mask',
+        reward: 160,
+        unlocked: false,
+        completed: false,
+        desc: 'Ensure all 4 PCs use mask 255.255.255.0 and valid 192.168.1.x addresses (no mask errors).',
+        tasks: [
+          '4 PCs present',
+          'Each PC IP matches 192.168.1.10-13 (unique)',
+          'Each PC mask is 255.255.255.0'
+        ]
+      },
+      {
+        id: 'm6',
+        title: 'Mission 6: Troubleshoot — Broken Link',
+        reward: 160,
+        unlocked: false,
+        completed: false,
+        desc: 'Restore full L2 connectivity: connect every PC to a switch (no isolated hosts).',
+        tasks: [
+          'At least 4 PCs exist',
+          'Every PC has an Ethernet connection to a switch',
+          'At least 1 switch exists'
+        ]
+      },
+      {
+        id: 'm7',
+        title: 'Mission 7: Troubleshoot — Wrong Gateway',
+        reward: 170,
+        unlocked: false,
+        completed: false,
+        desc: 'Fix default gateways so PCs in 192.168.1.0/24 point to router 192.168.1.1.',
+        tasks: [
+          'Router present with IP 192.168.1.1/24',
+          'At least 3 PCs in 192.168.1.0/24',
+          'Each of those PCs has gateway 192.168.1.1'
+        ]
+      },
+      {
+        id: 'm8',
+        title: 'Mission 8: Small Office Network',
+        reward: 220,
+        unlocked: false,
+        completed: false,
+        desc: 'Design a SOHO LAN: 1 router, 1 switch, 4 PCs, all correctly addressed.',
+        tasks: [
+          '1+ router, 1+ switch, 4+ PCs',
+          'Router 192.168.1.1/24 connected to the switch',
+          '4 PCs with unique 192.168.1.10-13/24 and gateway 192.168.1.1',
+          'All 4 PCs wired to a switch'
+        ]
+      },
+      {
+        id: 'm9',
+        title: 'Mission 9: Two Segments, One Router',
+        reward: 240,
+        unlocked: false,
+        completed: false,
+        desc: 'Create two switched segments on different subnets connected through a single router.',
+        tasks: [
+          '2 switches and 1 router',
+          'Segment A: 2+ PCs in 192.168.1.0/24 via a switch to router 192.168.1.1',
+          'Segment B: 2+ PCs in 192.168.2.0/24 via a switch to router 192.168.2.1',
+          'Router addressed as 192.168.1.1 and 192.168.2.1 (documented on device; primary IP used) / routing links present'
+        ]
+      },
+      {
+        id: 'm10',
+        title: 'Mission 10: Capstone — Full Deployment',
+        reward: 300,
+        unlocked: false,
+        completed: false,
+        desc: 'Capstone: routed small network with 6 hosts across two subnets, all gateways and links correct.',
+        tasks: [
+          '1+ router, 2+ switches, 6+ PCs',
+          '3+ PCs in 192.168.1.0/24 with gateway 192.168.1.1, wired to a switch',
+          '3+ PCs in 192.168.2.0/24 with gateway 192.168.2.1, wired to a switch',
+          'Router provides gateways 192.168.1.1 and 192.168.2.1 and connects to both segments'
+        ]
+      }
+    ];
+
+    // --- MAIN APP ENGINE ---
+    function NetQuestApp() {
+      // Player profile (authentication is handled by the NetQuest API)
+      const [currentUser, setCurrentUser] = useState(() => {
+        try {
+          const saved = localStorage.getItem('netquest_user');
+          return saved ? JSON.parse(saved) : { username: 'Guest', xp: 0, level: 1, completedMissions: [] };
+        } catch {
+          return { username: 'Guest', xp: 0, level: 1, completedMissions: [] };
+        }
+      });
+
+      const [devices, setDevices] = useState(() => {
+        const saved = localStorage.getItem('netquest_topology_devices');
+        return saved ? JSON.parse(saved) : DEFAULT_DEVICES;
+      });
+
+      const [connections, setConnections] = useState(() => {
+        const saved = localStorage.getItem('netquest_topology_conns');
+        return saved ? JSON.parse(saved) : DEFAULT_CONNECTIONS;
+      });
+
+      const [missions, setMissions] = useState(() => {
+        const saved = localStorage.getItem('netquest_missions');
+        if (!saved) return MISSIONS_CATALOG;
+        try {
+          const parsed = JSON.parse(saved);
+          if (!Array.isArray(parsed)) return MISSIONS_CATALOG;
+          // Merge saved progress into latest catalog (supports upgrading 6->10 missions)
+          return MISSIONS_CATALOG.map(def => {
+            const old = parsed.find(m => m.id === def.id);
+            return old ? { ...def, completed: !!old.completed, unlocked: !!old.unlocked } : def;
+          });
+        } catch { return MISSIONS_CATALOG; }
+      });
+
+      // Navigation & UI States
+      const [activeTab, setActiveTab] = useState('Topology');
+      const [selectedDeviceId, setSelectedDeviceId] = useState(null);
+      const [isWiringMode, setIsWiringMode] = useState(false);
+      const [wiringSourceId, setWiringSourceId] = useState(null);
+      const [showGrid, setShowGrid] = useState(true);
+      const [zoom, setZoom] = useState(1);
+      const MIN_ZOOM = 0.25;
+      const MAX_ZOOM = 2.0;
+      const [authToken, setAuthToken] = useState(() => sessionStorage.getItem('netquest_access_token'));
+      const [showAuthModal, setShowAuthModal] = useState(() => !sessionStorage.getItem('netquest_access_token'));
+      const [authInputName, setAuthInputName] = useState('');
+      const [authMode, setAuthMode] = useState('login');
+      const [authEmail, setAuthEmail] = useState('');
+      const [authPassword, setAuthPassword] = useState('');
+      const [authConfirmPassword, setAuthConfirmPassword] = useState('');
+      const [authError, setAuthError] = useState('');
+      const [authLoading, setAuthLoading] = useState(false);
+      const API_BASE_URL = window.NETQUEST_API_URL || 'http://127.0.0.1:8000';
+      // New UI Collapsible States
+      const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+      const [isPaletteOpen, setIsPaletteOpen] = useState(true);
+
+      // Configuration & CLI Modal State
+      const [configDevice, setConfigDevice] = useState(null);
+      const [terminalLogs, setTerminalLogs] = useState([]);
+      const [cmdInput, setCmdInput] = useState('');
+      const [pingPacketAnimation, setPingPacketAnimation] = useState(null);
+      const [statusMessage, setStatusMessage] = useState('System Ready. Drag devices or double-click to configure.');
+
+      // Dragging State
+      const canvasRef = useRef(null);
+      const [draggingId, setDraggingId] = useState(null);
+      const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+
+      // Save State to LocalStorage (Simulated Backend DB)
+      useEffect(() => {
+        localStorage.setItem('netquest_user', JSON.stringify(currentUser));
+      }, [currentUser]);
+
+      // Restore and validate the signed-in account when this browser session is reopened.
+      useEffect(() => {
+        const savedToken = sessionStorage.getItem('netquest_access_token');
+        if (!savedToken) {
+          setShowAuthModal(true);
+          return;
+        }
+
+        fetch(`${API_BASE_URL}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${savedToken}` }
+        })
+          .then(async response => {
+            if (!response.ok) throw new Error('Session expired');
+            return response.json();
+          })
+          .then(user => {
+            setAuthToken(savedToken);
+            setCurrentUser(prev => ({ ...prev, username: user.username }));
+            setShowAuthModal(false);
+            // Load progress
+            fetch(`${API_BASE_URL}/api/progress`, { headers: { Authorization: `Bearer ${savedToken}` } })
+              .then(r => r.ok ? r.json() : null)
+              .then(p => {
+                if (p) {
+                  setCurrentUser(prev => ({ ...prev, xp: p.xp || 0, level: p.level || 1, completedMissions: p.completed_missions || [] }));
+                  if (Array.isArray(p.missions) && p.missions.length) setMissions(p.missions);
+                  if (Array.isArray(p.devices) && p.devices.length) setDevices(p.devices);
+                  if (Array.isArray(p.connections) && p.connections.length) setConnections(p.connections);
+                }
+              }).catch(() => {});
+          })
+          .catch(() => {
+            sessionStorage.removeItem('netquest_access_token');
+            setAuthToken(null);
+            setCurrentUser({ username: 'Guest', xp: 0, level: 1, completedMissions: [] });
+            setShowAuthModal(true);
+          });
+      }, []);
+
+      useEffect(() => {
+        localStorage.setItem('netquest_topology_devices', JSON.stringify(devices));
+      }, [devices]);
+
+      useEffect(() => {
+        localStorage.setItem('netquest_topology_conns', JSON.stringify(connections));
+      }, [connections]);
+
+      // Sync progress to backend (debounced) when logged in
+      useEffect(() => {
+        if (!authToken) return;
+        const timer = setTimeout(() => {
+          fetch(`${API_BASE_URL}/api/progress`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+            body: JSON.stringify({
+              username: currentUser.username,
+              xp: currentUser.xp || 0,
+              level: currentUser.level || 1,
+              completed_missions: currentUser.completedMissions || [],
+              missions,
+              devices,
+              connections
+            })
+          }).catch(() => {});
+        }, 1500);
+        return () => clearTimeout(timer);
+      }, [authToken, currentUser.xp, currentUser.level, currentUser.completedMissions, missions, devices, connections]);
+
+      useEffect(() => {
+        localStorage.setItem('netquest_missions', JSON.stringify(missions));
+      }, [missions]);
+
+      // Initialize Lucide Icons
+      useEffect(() => {
+        if (window.lucide) {
+          window.lucide.createIcons();
+        }
+      }, [missions, activeTab, isSidebarOpen, isPaletteOpen, configDevice, showAuthModal]);
+
+      // --- CANVAS DRAG & DROP / WIRING HANDLERS ---
+      const handleMouseDown = (e, dev) => {
+        e.stopPropagation();
+        setSelectedDeviceId(dev.id);
+
+        if (isWiringMode) {
+          if (!wiringSourceId) {
+            setWiringSourceId(dev.id);
+            setStatusMessage(`Wiring: Source selected [${dev.name}]. Click destination device.`);
+          } else if (wiringSourceId !== dev.id) {
+            // Check if connection already exists
+            const exists = connections.some(
+              c => (c.from === wiringSourceId && c.to === dev.id) || (c.from === dev.id && c.to === wiringSourceId)
+            );
+            if (!exists) {
+              const newConn = {
+                id: 'c_' + Date.now(),
+                from: wiringSourceId,
+                to: dev.id,
+                type: 'ethernet',
+                color: '#ef4444'
+              };
+              setConnections(prev => [...prev, newConn]);
+              setStatusMessage(`Connected ${wiringSourceId} <---> ${dev.name}`);
+            } else {
+              setStatusMessage(`Devices are already connected!`);
+            }
+            setWiringSourceId(null);
+            setIsWiringMode(false);
+          }
+          return;
+        }
+
+        const rect = canvasRef.current.getBoundingClientRect();
+        setDraggingId(dev.id);
+        setDragOffset({
+          x: ((e.clientX - rect.left) / zoom) - dev.x,
+          y: ((e.clientY - rect.top) / zoom) - dev.y
+        });
+      };
+
+      const handleMouseMove = (e) => {
+        if (!draggingId || !canvasRef.current) return;
+        const rect = canvasRef.current.getBoundingClientRect();
+        const newX = Math.max(20, Math.min((rect.width / zoom) - 90, ((e.clientX - rect.left) / zoom) - dragOffset.x));
+        const newY = Math.max(20, Math.min((rect.height / zoom) - 90, ((e.clientY - rect.top) / zoom) - dragOffset.y));
+
+        setDevices(prev => prev.map(d => d.id === draggingId ? { ...d, x: newX, y: newY } : d));
+      };
+
+      const handleMouseUp = () => {
+        setDraggingId(null);
+      };
+
+      // Add New Device to Topology
+      const addDevice = (type) => {
+        const count = devices.filter(d => d.type === type).length + 1;
+        const prefix = type === 'router' ? 'Router' : type === 'switch' ? 'Switch' : 'PC';
+        const name = `${prefix}${String.fromCharCode(64 + count) || count}`;
+        const newDev = {
+          id: name,
+          type,
+          x: 100 + Math.random() * 250,
+          y: 100 + Math.random() * 180,
+          name,
+          ip: type === 'pc' ? `192.168.1.${10 + count}` : type === 'router' ? `192.168.${count}.1` : '',
+          mask: '255.255.255.0',
+          gateway: type === 'pc' ? '192.168.1.1' : ''
+        };
+        setDevices(prev => [...prev, newDev]);
+        setSelectedDeviceId(name);
+        setStatusMessage(`Added new ${type.toUpperCase()}: ${name}`);
+      };
+
+      // Delete Selected Device
+      const deleteSelectedDevice = () => {
+        if (!selectedDeviceId) return;
+        setDevices(prev => prev.filter(d => d.id !== selectedDeviceId));
+        setConnections(prev => prev.filter(c => c.from !== selectedDeviceId && c.to !== selectedDeviceId));
+        setStatusMessage(`Deleted device ${selectedDeviceId}`);
+        setSelectedDeviceId(null);
+      };
+
+      // Clear Canvas
+      const clearCanvas = () => {
+        setDevices([]);
+        setConnections([]);
+        setSelectedDeviceId(null);
+        setWiringSourceId(null);
+        setIsWiringMode(false);
+        setStatusMessage("Canvas cleared.");
+      };
+
+      // Reset Topology to Default
+      const resetTopology = () => {
+        setDevices([...DEFAULT_DEVICES]);
+        setConnections([...DEFAULT_CONNECTIONS]);
+        setSelectedDeviceId(null);
+        setWiringSourceId(null);
+        setIsWiringMode(false);
+        setStatusMessage("Reset canvas to default topology.");
+      };
+
+      const zoomIn = () => setZoom(z => Math.min(MAX_ZOOM, +(z + 0.25).toFixed(2)));
+      const zoomOut = () => setZoom(z => Math.max(MIN_ZOOM, +(z - 0.25).toFixed(2)));
+      const zoomReset = () => setZoom(1);
+      const fitToScreen = () => {
+        if (!canvasRef.current || devices.length === 0) { setZoom(1); return; }
+        const rect = canvasRef.current.getBoundingClientRect();
+        const pad = 60;
+        const xs = devices.map(d => d.x);
+        const ys = devices.map(d => d.y);
+        const minX = Math.min(...xs) - pad;
+        const minY = Math.min(...ys) - pad;
+        const maxX = Math.max(...xs.map((x, i) => x + 70)) + pad;
+        const maxY = Math.max(...ys.map((y, i) => y + 70)) + pad;
+        const contentW = Math.max(1, maxX - minX);
+        const contentH = Math.max(1, maxY - minY);
+        const scale = Math.min(rect.width / contentW, rect.height / contentH);
+        const clamped = Math.max(MIN_ZOOM, Math.min(scale, MAX_ZOOM));
+        setZoom(+clamped.toFixed(2));
+        const cx = (minX + contentW / 2) * clamped;
+        const cy = (minY + contentH / 2) * clamped;
+        canvasRef.current.scrollLeft = Math.max(0, cx - rect.width / 2);
+        canvasRef.current.scrollTop = Math.max(0, cy - rect.height / 2);
+      };
+
+      const resetMissions = () => {
+        setMissions(MISSIONS_CATALOG.map((m,i)=>({ ...m, unlocked: i===0, completed: false })));
+        setCurrentUser(prev => ({ ...prev, xp: 0, level: 1, completedMissions: [] }));
+        setStatusMessage("Missions and XP reset. Mission 1 is active.");
+      };
+
+      // --- DEVICE TERMINAL & CLI LOGIC ---
+      const handleDoubleClick = (dev) => {
+        setConfigDevice({ ...dev });
+        setTerminalLogs([
+          `NetQuest CLI Terminal v2.4 - Host: ${dev.name}`,
+          `Hardware Adapter: Ethernet0 (MAC 02:42:AC:11:00:${dev.id})`,
+          `Type "ipconfig", "ping <ip>", or "help" for instructions.`
+        ]);
+      };
+
+      const handleTabClick = (tab) => {
+        setActiveTab(tab);
+        if (tab === 'RouterA') {
+          const rtrA = devices.find(d => d.id === 'RouterA') || {
+            id: 'RouterA', type: 'router', name: 'RouterA', ip: '192.168.1.1', mask: '255.255.255.0', gateway: ''
+          };
+          handleDoubleClick(rtrA);
+        }
+      };
+
+      const saveDeviceConfig = () => {
+        setDevices(prev => prev.map(d => d.id === configDevice.id ? { ...d, ...configDevice } : d));
+        setStatusMessage(`Updated configuration for ${configDevice.name}`);
+        setConfigDevice(null);
+      };
+
+      // --- MISSION HELPERS & 10-MISSION EVALUATOR ---
+      const ipOctets = (ip) => {
+        if (!ip || typeof ip !== 'string') return null;
+        const p = ip.trim().split('.');
+        if (p.length !== 4) return null;
+        const n = p.map(x => Number(x));
+        if (n.some(x => !Number.isInteger(x) || x < 0 || x > 255)) return null;
+        return n;
+      };
+      const inSubnet24 = (ip, base) => {
+        const o = ipOctets(ip);
+        const b = ipOctets(base);
+        return !!(o && b && o[0]===b[0] && o[1]===b[1] && o[2]===b[2]);
+      };
+      const maskEq = (m, want) => (m || '').trim() === want;
+      const connBetween = (a, b) => connections.some(c => (c.from===a && c.to===b) || (c.from===b && c.to===a));
+      const uniqueIps = (list) => new Set(list.map(d => (d.ip||'').trim())).size === list.length;
+
+      const evaluateMissions = () => {
+        const pcs = devices.filter(d => d.type === 'pc');
+        const switches = devices.filter(d => d.type === 'switch');
+        const routers = devices.filter(d => d.type === 'router');
+        const pcOnSwitch = (pc) => switches.find(s => connBetween(pc.id, s.id));
+        const routerLinksSwitch = (r, sw) => !!sw && connBetween(r.id, sw.id);
+        const wiredPcs = pcs.filter(pc => pcOnSwitch(pc));
+
+        const m1Valid = wiredPcs.filter(pc => inSubnet24(pc.ip, '192.168.1.0') && maskEq(pc.mask,'255.255.255.0'));
+        const m1SwGroups = {};
+        m1Valid.forEach(pc => { const sw = pcOnSwitch(pc).id; (m1SwGroups[sw]=m1SwGroups[sw]||[]).push(pc); });
+        const m1 = { ok: Object.values(m1SwGroups).some(g => g.length >= 3), fail: `Need 3 PCs on the same switch in 192.168.1.0/24 (mask 255.255.255.0). Valid now: ${m1Valid.length}.` };
+
+        const rtr1 = routers.find(r => r.ip==='192.168.1.1' && maskEq(r.mask,'255.255.255.0'));
+        const m2Pcs = wiredPcs.filter(pc => inSubnet24(pc.ip,'192.168.1.0') && maskEq(pc.mask,'255.255.255.0') && pc.gateway==='192.168.1.1');
+        const m2 = { ok: !!(rtr1 && switches.some(s => routerLinksSwitch(rtr1,s)) && m2Pcs.length >= 2), fail: `Need router 192.168.1.1/24 linked to the LAN switch and >=2 PCs using gateway 192.168.1.1. Found: ${m2Pcs.length} PCs.` };
+
+        const subA = wiredPcs.filter(pc => inSubnet24(pc.ip,'192.168.1.0') && maskEq(pc.mask,'255.255.255.0') && pc.gateway==='192.168.1.1');
+        const subB = wiredPcs.filter(pc => inSubnet24(pc.ip,'192.168.2.0') && maskEq(pc.mask,'255.255.255.0') && pc.gateway==='192.168.2.1');
+        const m3Links = routers.some(r => {
+          const a = wiredPcs.find(pc=>inSubnet24(pc.ip,'192.168.1.0') && routerLinksSwitch(r, pcOnSwitch(pc)));
+          const b = wiredPcs.find(pc=>inSubnet24(pc.ip,'192.168.2.0') && routerLinksSwitch(r, pcOnSwitch(pc)));
+          return a && b && (r.ip==='192.168.1.1' || r.ip==='192.168.2.1' || r.type==='router');
+        }) || (routers.some(r=>r.ip==='192.168.1.1') && routers.some(r=>r.ip==='192.168.2.1'));
+        const m3 = { ok: subA.length>=1 && subB.length>=1 && m3Links, fail: `Need >=1 PC in 192.168.1.0/24 (gw .1) and >=1 in 192.168.2.0/24 (gw .2) with router linking segments. A:${subA.length} B:${subB.length}.` };
+
+        const m4low = devices.filter(d => (d.type==='pc'||d.type==='router') && maskEq(d.mask,'255.255.255.128') && (()=>{const o=ipOctets(d.ip); return o && o[0]===192&&o[1]===168&&o[2]===1&&o[3]>=1&&o[3]<=126;})());
+        const m4high = devices.filter(d => (d.type==='pc'||d.type==='router') && maskEq(d.mask,'255.255.255.128') && (()=>{const o=ipOctets(d.ip); return o && o[0]===192&&o[1]===168&&o[2]===1&&o[3]>=129&&o[3]<=254;})());
+        const m4 = { ok: m4low.length>=1 && m4high.length>=1, fail: `Need /25 split: >=1 host in 192.168.1.1-126 and >=1 in 192.168.1.129-254, mask 255.255.255.128. Low:${m4low.length} High:${m4high.length}.` };
+
+        const m5pcs = pcs.filter(pc => { const o=ipOctets(pc.ip); return o && o[0]===192&&o[1]===168&&o[2]===1&&o[3]>=10&&o[3]<=13 && maskEq(pc.mask,'255.255.255.0'); });
+        const m5 = { ok: pcs.length>=4 && m5pcs.length>=4 && uniqueIps(m5pcs), fail: `Need 4 PCs with unique IPs 192.168.1.10-13 and mask 255.255.255.0. Valid: ${m5pcs.length}/4.` };
+
+        const m6ok = pcs.length>=4 && switches.length>=1 && pcs.every(pc => !!pcOnSwitch(pc));
+        const m6 = { ok: m6ok, fail: `Need >=4 PCs, >=1 switch, and every PC wired to a switch. PCs:${pcs.length} wired:${wiredPcs.length}.` };
+
+        const m7r = routers.find(r => r.ip==='192.168.1.1' && maskEq(r.mask,'255.255.255.0'));
+        const m7pcs = pcs.filter(pc => inSubnet24(pc.ip,'192.168.1.0') && maskEq(pc.mask,'255.255.255.0'));
+        const m7ok = !!m7r && m7pcs.length>=3 && m7pcs.every(pc => pc.gateway==='192.168.1.1');
+        const m7 = { ok: m7ok, fail: `Need router 192.168.1.1/24 and >=3 PCs in 192.168.1.0/24 all with gateway 192.168.1.1. Matching PCs: ${m7pcs.filter(p=>p.gateway==='192.168.1.1').length}/${m7pcs.length}.` };
+
+        const m8r = routers.find(r => r.ip==='192.168.1.1' && maskEq(r.mask,'255.255.255.0') && switches.some(s=>routerLinksSwitch(r,s)));
+        const m8pcs = wiredPcs.filter(pc => { const o=ipOctets(pc.ip); return o && o[0]===192&&o[1]===168&&o[2]===1&&o[3]>=10&&o[3]<=13 && maskEq(pc.mask,'255.255.255.0') && pc.gateway==='192.168.1.1'; });
+        const m8 = { ok: routers.length>=1 && switches.length>=1 && !!m8r && m8pcs.length>=4 && uniqueIps(m8pcs), fail: `Need 1 router(192.168.1.1/24)+1 switch+4 wired PCs (unique 192.168.1.10-13/24, gw 192.168.1.1). Valid PCs: ${m8pcs.length}.` };
+
+        const segA = wiredPcs.filter(pc => inSubnet24(pc.ip,'192.168.1.0') && pc.gateway==='192.168.1.1');
+        const segB = wiredPcs.filter(pc => inSubnet24(pc.ip,'192.168.2.0') && pc.gateway==='192.168.2.1');
+        const m9r = routers.some(r => {
+          const a = segA.find(pc => routerLinksSwitch(r, pcOnSwitch(pc)));
+          const b = segB.find(pc => routerLinksSwitch(r, pcOnSwitch(pc)));
+          return a && b;
+        }) && (routers.some(r=>r.ip==='192.168.1.1') || routers.some(r=>r.ip==='192.168.2.1'));
+        const m9 = { ok: switches.length>=2 && routers.length>=1 && segA.length>=2 && segB.length>=2 && m9r, fail: `Need 2 switches, 1 router linking both segments: >=2 PCs in 192.168.1.0/24(gw .1) and >=2 in 192.168.2.0/24(gw .2). A:${segA.length} B:${segB.length}.` };
+
+        const capA = wiredPcs.filter(pc => inSubnet24(pc.ip,'192.168.1.0') && maskEq(pc.mask,'255.255.255.0') && pc.gateway==='192.168.1.1');
+        const capB = wiredPcs.filter(pc => inSubnet24(pc.ip,'192.168.2.0') && maskEq(pc.mask,'255.255.255.0') && pc.gateway==='192.168.2.1');
+        const capR = routers.some(r => capA.some(a=>routerLinksSwitch(r,pcOnSwitch(a))) && capB.some(b=>routerLinksSwitch(r,pcOnSwitch(b))));
+        const m10 = { ok: routers.length>=1 && switches.length>=2 && pcs.length>=6 && capA.length>=3 && capB.length>=3 && capR, fail: `Capstone needs 1 router, 2 switches, 6 PCs: >=3 in 192.168.1.0/24(gw .1) and >=3 in 192.168.2.0/24(gw .2), router linking both. A:${capA.length} B:${capB.length}.` };
+
+        return [m1,m2,m3,m4,m5,m6,m7,m8,m9,m10];
+      };
+
+      const gradeMission = () => {
+        setMissions(prev => {
+          const results = evaluateMissions();
+          const idx = prev.findIndex(m => m.unlocked && !m.completed);
+          if (idx === -1) {
+            const allDone = prev.every(m => m.completed);
+            setStatusMessage(allDone ? '🏆 All 10 missions completed!' : 'No active unlocked mission. Reset or check quest log.');
+            return prev;
+          }
+          const res = results[idx];
+          const mission = prev[idx];
+          if (res.ok) {
+            if (window.confetti) window.confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+            setCurrentUser(u => {
+              const newXP = (u.xp || 0) + mission.reward;
+              return { ...u, xp: newXP, level: Math.floor(newXP / 200) + 1, completedMissions: Array.from(new Set([...(u.completedMissions||[]), mission.id])) };
+            });
+            const next = prev.map((m,i) => i===idx ? { ...m, completed: true } : (i===idx+1 ? { ...m, unlocked: true } : m));
+            const nextTitle = next[idx+1] ? next[idx+1].title : 'All missions complete';
+            setStatusMessage(`🎉 ${mission.title} passed! +${mission.reward} XP. Next: ${nextTitle}`);
+            return next;
+          }
+          setStatusMessage(`❌ ${mission.title} failed: ${res.fail}`);
+          return prev;
+        });
+      };
+
+      // --- TERMINAL COMMAND EXECUTION HANDLER (FIXED) ---
+      const handleTerminalSubmit = (e) => {
+        e.preventDefault();
+        if (!cmdInput.trim()) return;
+
+        const cmd = cmdInput.trim();
+        const logs = [...terminalLogs, `$ ${cmd}`];
+        const parts = cmd.split(' ');
+
+        if (parts[0].toLowerCase() === 'ipconfig') {
+          logs.push(`IPv4 Address . . . . . . . . . . : ${configDevice.ip || 'Not Configured'}`);
+          logs.push(`Subnet Mask . . . . . . . . . . . : ${configDevice.mask || '255.255.255.0'}`);
+          logs.push(`Default Gateway . . . . . . . . . : ${configDevice.gateway || 'None'}`);
+        } else if (parts[0].toLowerCase() === 'ping') {
+          const targetIp = parts[1];
+          if (!targetIp) {
+            logs.push('Usage: ping <target_ip>');
+          } else {
+            const targetDev = devices.find(d => d.ip === targetIp);
+            if (targetDev) {
+              logs.push(`Pinging ${targetIp} with 32 bytes of data:`);
+              logs.push(`Reply from ${targetIp}: bytes=32 time=2ms TTL=128`);
+              logs.push(`Reply from ${targetIp}: bytes=32 time=1ms TTL=128`);
+              logs.push(`Reply from ${targetIp}: bytes=32 time=3ms TTL=128`);
+              logs.push(`Ping statistics for ${targetIp}: Packets: Sent = 3, Received = 3, Lost = 0 (0% loss)`);
+              
+              // Trigger Cable Animation for connection between current device and target
+              const matchingConn = connections.find(c => 
+                (c.from === configDevice.id && c.to === targetDev.id) ||
+                (c.to === configDevice.id && c.from === targetDev.id)
+              );
+              if (matchingConn) {
+                setPingPacketAnimation(matchingConn.id);
+                setTimeout(() => setPingPacketAnimation(null), 3000);
+              }
+            } else {
+              logs.push(`Pinging ${targetIp} with 32 bytes of data:`);
+              logs.push(`Request timed out.`);
+              logs.push(`Request timed out.`);
+              logs.push(`Ping statistics for ${targetIp}: Packets: Sent = 2, Received = 0, Lost = 2 (100% loss)`);
+            }
+          }
+        } else if (parts[0].toLowerCase() === 'help') {
+          logs.push('Available commands: ipconfig, ping <ip>, clear, help');
+        } else if (parts[0].toLowerCase() === 'clear') {
+          setTerminalLogs([]);
+          setCmdInput('');
+          return;
+        } else {
+          logs.push(`'${parts[0]}' is not recognized as an internal command.`);
+        }
+
+        setTerminalLogs(logs);
+        setCmdInput('');
+      };
+
+      // --- NETQUEST API REGISTRATION / LOGIN HANDLER ---
+      const handleUserLoginSubmit = async (e) => {
+        e.preventDefault();
+        setAuthError('');
+        setAuthLoading(true);
+
+        try {
+          if (authMode === 'register') {
+            if (authInputName.trim().length < 3) {
+              throw new Error('Username must contain at least 3 characters.');
+            }
+            if (authPassword.length < 8) {
+              throw new Error('Password must contain at least 8 characters.');
+            }
+            if (authPassword !== authConfirmPassword) {
+              throw new Error('Passwords do not match.');
+            }
+
+            const registerResponse = await fetch(`${API_BASE_URL}/api/auth/register`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                username: authInputName.trim(),
+                email: authEmail.trim(),
+                password: authPassword
+              })
+            });
+            const registerData = await registerResponse.json().catch(() => ({}));
+            if (!registerResponse.ok) {
+              throw new Error(registerData.detail || 'Registration failed. Please try again.');
+            }
+
+            setAuthMode('login');
+            setAuthPassword('');
+            setAuthConfirmPassword('');
+            setStatusMessage('Account created successfully. Please log in.');
+            return;
+          }
+
+          const formData = new URLSearchParams();
+          formData.append('username', authEmail.trim());
+          formData.append('password', authPassword);
+
+          const loginResponse = await fetch(`${API_BASE_URL}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: formData.toString()
+          });
+          const loginData = await loginResponse.json().catch(() => ({}));
+          if (!loginResponse.ok) {
+            throw new Error(loginData.detail || 'Login failed. Check your email and password.');
+          }
+
+          sessionStorage.setItem('netquest_access_token', loginData.access_token);
+          setAuthToken(loginData.access_token);
+          setCurrentUser(prev => ({
+            ...prev,
+            username: loginData.user.username
+          }));
+          setShowAuthModal(false);
+          setAuthInputName('');
+          setAuthEmail('');
+          setAuthPassword('');
+          setAuthConfirmPassword('');
+          setAuthError('');
+          setStatusMessage(`Welcome to NetQuest, ${loginData.user.username}!`);
+
+          // Load progress from backend after login
+          fetch(`${API_BASE_URL}/api/progress`, {
+            headers: { Authorization: `Bearer ${loginData.access_token}` }
+          })
+            .then(r => r.ok ? r.json() : null)
+            .then(p => {
+              if (p) {
+                setCurrentUser(prev => ({ ...prev, xp: p.xp || 0, level: p.level || 1, completedMissions: p.completed_missions || [] }));
+                if (Array.isArray(p.missions) && p.missions.length) setMissions(p.missions);
+                if (Array.isArray(p.devices) && p.devices.length) setDevices(p.devices);
+                if (Array.isArray(p.connections) && p.connections.length) setConnections(p.connections);
+              }
+            })
+            .catch(() => {});
+        } catch (error) {
+          setAuthError(error.message || 'Unable to connect to the NetQuest API.');
+        } finally {
+          setAuthLoading(false);
+        }
+      };
+
+      const handleUserLogout = () => {
+        sessionStorage.removeItem('netquest_access_token');
+        setAuthToken(null);
+        setCurrentUser({ username: 'Guest', xp: 0, level: 1, completedMissions: [] });
+        setAuthMode('login');
+        setAuthInputName('');
+        setAuthEmail('');
+        setAuthPassword('');
+        setAuthConfirmPassword('');
+        setAuthError('');
+        setShowAuthModal(true);
+        setStatusMessage('You have logged out. Please log in to continue.');
+      };
+
+      return (
+        <div className="h-full w-full flex flex-col bg-slate-950 text-slate-100">
+          
+          {/* TOP NAVBAR TOOLBAR */}
+          <header className="bg-purple-950 border-b border-purple-800/80 px-4 py-2 flex items-center justify-between shadow-xl">
+            <div className="flex items-center space-x-6">
+              {/* Brand Logo */}
+              <div className="flex items-center space-x-2.5">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-400 via-purple-500 to-amber-400 flex items-center justify-center font-black text-slate-950 text-base shadow-lg">
+                  NQ
+                </div>
+                <div className="flex flex-col">
+                  <span className="font-extrabold text-base tracking-wider text-white leading-none">NetQuest</span>
+                  <span className="text-[10px] text-purple-300 font-medium">Capa de Enlace Simulation</span>
+                </div>
+              </div>
+
+              {/* Action Buttons Toolbar */}
+              <nav className="flex items-center space-x-2 text-xs font-medium">
+                <button onClick={resetTopology} className="px-2.5 py-1 rounded bg-purple-900/60 hover:bg-purple-800 border border-purple-700/60 text-purple-200 hover:text-white flex items-center gap-1.5 transition">
+                  <i data-lucide="rotate-ccw" className="w-3.5 h-3.5 text-cyan-400"></i> Reset Lab
+                </button>
+                <button onClick={clearCanvas} className="px-2.5 py-1 rounded bg-purple-900/60 hover:bg-purple-800 border border-purple-700/60 text-purple-200 hover:text-white flex items-center gap-1.5 transition">
+                  <i data-lucide="trash-2" className="w-3.5 h-3.5 text-rose-400"></i> Clear Canvas
+                </button>
+                <button onClick={() => setShowGrid(!showGrid)} className={`px-2.5 py-1 rounded border text-xs flex items-center gap-1.5 transition ${showGrid ? 'bg-purple-800 border-purple-500 text-white' : 'bg-purple-900/60 border-purple-700/60 text-purple-300'}`}>
+                  <i data-lucide="grid" className="w-3.5 h-3.5"></i> Grid
+                </button>
+                <button onClick={resetMissions} className="px-2.5 py-1 rounded bg-purple-900/60 hover:bg-purple-800 border border-purple-700/60 text-purple-200 hover:text-white flex items-center gap-1.5 transition">
+                  <i data-lucide="refresh-cw" className="w-3.5 h-3.5 text-amber-400"></i> Reset Missions
+                </button>
+                <button onClick={gradeMission} className="px-3 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold flex items-center gap-1.5 transition shadow-lg shadow-amber-500/20">
+                  <i data-lucide="check-circle-2" className="w-4 h-4"></i> Grade Mission
+                </button>
+              </nav>
+            </div>
+
+            {/* User Profile & Gamification Stats HUD */}
+            <div className="flex items-center space-x-4">
+              <div className="flex items-center space-x-3 bg-purple-900/80 border border-purple-700 px-3.5 py-1.5 rounded-xl shadow-md">
+                <i data-lucide="trophy" className="w-4 h-4 text-amber-400"></i>
+                <div className="text-left">
+                  <div className="text-[10px] text-purple-300 font-semibold uppercase tracking-wider">Level {currentUser.level}</div>
+                  <div className="text-xs font-bold text-amber-300 font-mono-code">{currentUser.xp} XP</div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setShowAuthModal(true)}
+                className="flex items-center space-x-2 bg-slate-900 border border-purple-700 hover:border-cyan-400 px-3 py-1 rounded-xl transition"
+              >
+                <div className="w-6 h-6 rounded-full bg-cyan-500 text-slate-950 font-extrabold text-xs flex items-center justify-center">
+                  {currentUser.username.substring(0, 2).toUpperCase()}
+                </div>
+                <span className="text-xs font-bold text-slate-200">{currentUser.username}</span>
+              </button>
+
+              {/* Sidebar Collapse Toggle Button */}
+              <button
+                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                className="px-2.5 py-1.5 rounded-lg bg-purple-900 border border-purple-700 hover:bg-purple-800 text-purple-200 transition flex items-center gap-1 text-xs font-bold"
+                title={isSidebarOpen ? "Hide Sidebar (Full View)" : "Show Sidebar"}
+              >
+                <i data-lucide={isSidebarOpen ? "panel-right-close" : "panel-right-open"} className="w-4 h-4 text-cyan-300"></i>
+                <span className="hidden sm:inline">{isSidebarOpen ? "Full View" : "Sidebar"}</span>
+              </button>
+            </div>
+          </header>
+
+          {/* MAIN CANVAS AND SIDEBAR */}
+          <div className="flex-1 flex overflow-hidden relative">
+
+            {/* LEFT WORKSPACE / LAB CANVAS */}
+            <div className="flex-1 flex flex-col border-r border-slate-800 bg-slate-950 relative overflow-hidden">
+              
+              {/* TOPOLOGY TABS & WIRING CONTROL BAR */}
+              <div className="bg-slate-900 border-b border-slate-800 px-4 py-1.5 flex items-center justify-between">
+                <div className="flex space-x-1">
+                  {['Topology', 'Lab Document', 'RouterA'].map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => handleTabClick(tab)}
+                      className={`px-3 py-1 rounded-t-md text-xs font-medium transition ${
+                        activeTab === tab
+                          ? 'bg-slate-800 text-cyan-300 border-t-2 border-cyan-400 font-semibold'
+                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Cable Wiring Toggle & Quick Actions */}
+                <div className="flex items-center space-x-2">
+                  <button
+                    onClick={() => {
+                      setIsWiringMode(!isWiringMode);
+                      setWiringSourceId(null);
+                      setStatusMessage(isWiringMode ? "Wiring cancelled." : "Cable Wiring Mode active. Click source device.");
+                    }}
+                    className={`px-3 py-1 rounded text-xs font-bold flex items-center gap-1.5 border transition shadow ${
+                      isWiringMode
+                        ? 'bg-amber-500 border-amber-400 text-slate-950 animate-pulse'
+                        : 'bg-purple-950 border-purple-700 text-purple-200 hover:bg-purple-900'
+                    }`}
+                  >
+                    <i data-lucide="cable" className="w-3.5 h-3.5"></i>
+                    {isWiringMode ? (wiringSourceId ? `Wiring from ${wiringSourceId}...` : 'Select Source Node...') : 'Connect Cables'}
+                  </button>
+
+                  {selectedDeviceId && (
+                    <button
+                      onClick={deleteSelectedDevice}
+                      className="px-2.5 py-1 rounded bg-rose-950 border border-rose-700 text-rose-300 hover:bg-rose-900 text-xs font-semibold flex items-center gap-1 transition"
+                    >
+                      <i data-lucide="x" className="w-3.5 h-3.5"></i> Delete {selectedDeviceId}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* LAB DOCUMENT OVERLAY VIEW */}
+              {activeTab === 'Lab Document' && (
+                <div className="absolute inset-x-0 top-10 bottom-6 z-30 bg-slate-950 p-6 overflow-y-auto border-t border-slate-800 space-y-4">
+                  <div className="flex items-center justify-between border-b border-purple-800/60 pb-3">
+                    <div>
+                      <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                        <i data-lucide="file-text" className="w-5 h-5 text-cyan-400"></i> NetQuest Lab Guide — 10 Missions
+                      </h2>
+                      <p className="text-xs text-purple-300">Select the active mission in the quest log and use Grade to validate.</p>
+                    </div>
+                    <button onClick={() => setActiveTab('Topology')} className="bg-purple-900 hover:bg-purple-800 px-3 py-1.5 rounded-lg text-xs font-bold text-white transition">
+                      Return to Canvas Topology
+                    </button>
+                  </div>
+
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4 text-xs leading-relaxed text-slate-300">
+                    <h3 className="text-sm font-bold text-amber-400">How to play</h3>
+                    <ul className="list-disc list-inside space-y-1.5 text-slate-200">
+                      <li>Build or adjust the topology (drag devices, use Connect Cables).</li>
+                      <li>Double-click devices to set IPv4, subnet mask, and default gateway.</li>
+                      <li>Use the CLI: <span className="font-mono-code text-cyan-300">ipconfig</span> and <span className="font-mono-code text-cyan-300">ping &lt;ip&gt;</span>.</li>
+                      <li>The <b>active mission</b> is the first unlocked, uncompleted mission. Press <b>Grade</b> to check it; passing awards XP and unlocks the next mission.</li>
+                    </ul>
+                    <h3 className="text-sm font-bold text-cyan-400 pt-2">Mission progression</h3>
+                    <div className="bg-slate-950 p-3 rounded-lg font-mono-code text-slate-300 space-y-1 max-h-56 overflow-y-auto">
+                      {missions.map((m,i)=>(<div key={m.id} className={m.completed?'text-emerald-400':m.unlocked?'text-cyan-300':'text-slate-500'}>{i+1}. {m.title} ({m.reward} XP){m.completed?' ✓':m.unlocked && !m.completed?' ← active':''}</div>))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* INTERACTIVE GRID CANVAS */}
+              <div
+                ref={canvasRef}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUp}
+                onClick={() => setSelectedDeviceId(null)}
+                className={`absolute inset-0 overflow-x-auto overflow-y-auto bg-slate-950 topology-scroll ${showGrid ? "bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px]" : ""}`}
+                style={{ top: 38, bottom: 32 }}
+                onWheel={(e) => {
+                  if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    const delta = e.deltaY > 0 ? -0.1 : 0.1;
+                    setZoom(z => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, +(z + delta).toFixed(2))));
+                    return;
+                  }
+                  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+                  e.currentTarget.scrollLeft += e.deltaY;
+                }}
+              >
+                <div style={{ zoom: zoom, transition: 'zoom 0.15s ease', position: 'relative', width: '100%', height: '100%', minWidth: 1400, minHeight: 600 }}>
+                  {/* Horizontal scroll spacer (ensures scrollable width) */}
+                  <div style={{ width: 1400, height: 1, position: 'absolute', top: 0, left: 0, pointerEvents: 'none' }} />
+                  
+                  {/* SVG CABLE CONNECTIONS LAYER */}
+                  <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
+                  {connections.map((conn) => {
+                    const devFrom = devices.find(d => d.id === conn.from);
+                    const devTo = devices.find(d => d.id === conn.to);
+                    if (!devFrom || !devTo) return null;
+
+                    const x1 = devFrom.x + 34;
+                    const y1 = devFrom.y + 34;
+                    const x2 = devTo.x + 34;
+                    const y2 = devTo.y + 34;
+                    const isPinging = pingPacketAnimation === conn.id;
+
+                    return (
+                      <g key={conn.id}>
+                        {/* Cable Shadow */}
+                        <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#000000" strokeWidth="6" strokeLinecap="round" opacity="0.4" />
+                        {/* Physical Cable */}
+                        <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={conn.color || "#ef4444"} strokeWidth="3" strokeLinecap="round" />
+                        {/* Activity Pulse Animation */}
+                        {isPinging && (
+                          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#ffffff" strokeWidth="4" className="cable-pulse" />
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+
+                {/* DRAGGABLE DEVICE NODES */}
+                {devices.map((dev) => {
+                  const isSelected = selectedDeviceId === dev.id;
+                  const isWiringSource = wiringSourceId === dev.id;
+
+                  return (
+                    <div
+                      key={dev.id}
+                      onMouseDown={(e) => handleMouseDown(e, dev)}
+                      onDoubleClick={() => handleDoubleClick(dev)}
+                      style={{ left: dev.x, top: dev.y }}
+                      className={`absolute z-10 cursor-pointer flex flex-col items-center transition-transform ${
+                        isWiringSource ? 'ring-4 ring-amber-400 rounded-xl p-1 bg-amber-400/10' : ''
+                      }`}
+                    >
+                      {/* SVGs per device type */}
+                      {dev.type === 'router' && <RouterSVG selected={isSelected} />}
+                      {dev.type === 'switch' && <SwitchSVG selected={isSelected} />}
+                      {dev.type === 'pc' && <PcSVG selected={isSelected} />}
+
+                      {/* Yellow NetQuest Device Badge */}
+                      <div className="mt-1 px-2.5 py-0.5 bg-amber-400 text-slate-950 font-bold text-[11px] rounded shadow-md border border-amber-500 font-mono-code">
+                        {dev.name}
+                      </div>
+
+                      {/* Assigned IP Subnet Label */}
+                      {dev.ip && (
+                        <div className="text-[10px] font-mono-code text-cyan-300 bg-slate-900/90 px-1.5 py-0.5 rounded border border-slate-700 mt-0.5 shadow">
+                          {dev.ip}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                </div>
+
+                {/* WATERMARK */}
+                <div className="absolute bottom-3 left-4 bg-slate-900/90 border border-slate-800 text-slate-400 text-[11px] px-3 py-1 rounded-lg font-mono-code">
+                  NetQuest • 10 Missions
+                </div>
+              </div>
+
+              {/* BOTTOM SYSTEM STATUS BAR */}
+              <footer className="bg-slate-900 border-t border-slate-800 px-4 py-1.5 text-xs text-slate-400 flex items-center justify-between font-mono-code">
+                <div className="flex items-center space-x-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span>{statusMessage}</span>
+                </div>
+                <div>Devices: {devices.length} | Connections: {connections.length}</div>
+              </footer>
+            </div>
+
+            {/* RIGHT SIDEBAR PANEL - COLLAPSIBLE FOR FULL CANVAS VIEW */}
+            {isSidebarOpen && (
+              <div className="w-80 bg-slate-900 border-l border-slate-800 flex flex-col justify-between overflow-y-auto transition-all">
+                
+                <div className="p-4 space-y-6">
+
+                  {/* ACTIVE MISSION CARD */}
+                  {(() => {
+                    const activeMission = missions.find(m => m.unlocked && !m.completed) || missions.find(m => !m.completed) || missions[missions.length-1];
+                    const done = missions.filter(m=>m.completed).length;
+                    return (
+                  <div className="bg-purple-950/50 border border-purple-700/80 rounded-2xl p-4 shadow-xl space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
+                        <i data-lucide="target" className="w-4 h-4 text-amber-400"></i> Active Mission ({done}/10)
+                      </span>
+                      <span className="text-xs font-extrabold text-amber-300 bg-amber-950/80 px-2 py-0.5 rounded border border-amber-700">
+                        +{activeMission.reward} XP
+                      </span>
+                    </div>
+
+                    <div>
+                      <h3 className="text-sm font-bold text-white">{activeMission.title}</h3>
+                      <p className="text-xs text-purple-200/80 mt-1 leading-relaxed">
+                        {activeMission.desc}
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5 text-[11px] text-purple-200">
+                      {(activeMission.tasks||[]).map((t,i)=>(
+                        <div key={i} className="flex items-start gap-2">
+                          <i data-lucide={activeMission.completed?"check-circle":"circle"} className={`w-3.5 h-3.5 mt-0.5 ${activeMission.completed?'text-emerald-400':'text-slate-500'}`}></i>
+                          <span>{t}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <button
+                      onClick={gradeMission}
+                      disabled={activeMission.completed}
+                      className={`w-full py-2.5 rounded-xl text-white font-bold text-xs shadow-lg transition ${activeMission.completed ? 'bg-slate-700 cursor-not-allowed' : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500'}`}
+                    >
+                      {activeMission.completed ? 'All Missions Complete' : `Grade ${activeMission.title.split(':')[0]}`}
+                    </button>
+                  </div>
+                    );
+                  })()}
+
+                  {/* ADD DEVICES PALETTE WITH ACCORDION TOGGLE */}
+                  <div className="space-y-3 bg-slate-950/60 p-3 rounded-2xl border border-slate-800">
+                    <div className="flex items-center justify-between cursor-pointer" onClick={() => setIsPaletteOpen(!isPaletteOpen)}>
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                        <i data-lucide="plus-circle" className="w-4 h-4 text-purple-400"></i> Palette / Add Hardware
+                      </span>
+                      <button className="text-slate-400 hover:text-white">
+                        <i data-lucide={isPaletteOpen ? "chevron-up" : "chevron-down"} className="w-4 h-4"></i>
+                      </button>
+                    </div>
+
+                    {isPaletteOpen && (
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        <button
+                          onClick={() => addDevice('router')}
+                          className="flex flex-col items-center justify-center p-2 rounded-xl bg-slate-800/80 border border-slate-700 hover:bg-slate-700 hover:border-purple-500 transition group"
+                        >
+                          <RouterSVG />
+                          <span className="text-[10px] font-bold text-slate-300 mt-1">Router</span>
+                        </button>
+
+                        <button
+                          onClick={() => addDevice('switch')}
+                          className="flex flex-col items-center justify-center p-2 rounded-xl bg-slate-800/80 border border-slate-700 hover:bg-slate-700 hover:border-purple-500 transition group"
+                        >
+                          <SwitchSVG />
+                          <span className="text-[10px] font-bold text-slate-300 mt-1">Switch</span>
+                        </button>
+
+                        <button
+                          onClick={() => addDevice('pc')}
+                          className="flex flex-col items-center justify-center p-2 rounded-xl bg-slate-800/80 border border-slate-700 hover:bg-slate-700 hover:border-purple-500 transition group"
+                        >
+                          <PcSVG />
+                          <span className="text-[10px] font-bold text-slate-300 mt-1">PC Host</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* CONNECTED LINKS TABLE */}
+                  <div className="space-y-3">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                      <i data-lucide="git-commit" className="w-4 h-4 text-cyan-400"></i> Active Connections ({connections.length})
+                    </span>
+
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                      {connections.map((c) => (
+                        <div key={c.id} className="flex items-center justify-between bg-slate-950 p-2 rounded-lg border border-slate-800 text-xs">
+                          <span className="font-mono-code text-slate-300">{c.from}</span>
+                          <div className="flex-1 mx-2 flex items-center justify-center">
+                            <div className="h-[2px] w-full bg-red-500 relative">
+                              <span className="absolute inset-0 bg-amber-400 opacity-60 animate-pulse"></span>
+                            </div>
+                          </div>
+                          <span className="font-mono-code text-slate-300">{c.to}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* QUEST LOG */}
+                  <div className="space-y-3">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                      <i data-lucide="award" className="w-4 h-4 text-amber-400"></i> Quest Log
+                    </span>
+
+                    <div className="space-y-2">
+                      {missions.map((m, i) => (
+                        <div
+                          key={m.id}
+                          className={`p-2.5 rounded-xl border text-xs transition ${
+                            m.completed
+                              ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-200'
+                              : m.unlocked
+                              ? 'bg-purple-950/40 border-purple-700/60 text-purple-200'
+                              : 'bg-slate-950/40 border-slate-800 text-slate-500 opacity-60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-bold">
+                            <span>{i+1}. {m.title}</span>
+                            <span className="text-amber-400">{m.completed ? '✓' : `${m.reward} XP`}</span>
+                          </div>
+                          {m.unlocked && !m.completed && <div className="text-[10px] text-cyan-300 mt-1">Active when reached</div>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+            )}
+
+          {/* ZOOM CONTROLS */}
+          <div className="absolute bottom-4 left-4 z-20 flex items-center gap-1 bg-slate-900/90 border border-slate-700 rounded-lg px-2 py-1.5 shadow-lg backdrop-blur-sm">
+            <button onClick={zoomOut} className="w-7 h-7 flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold transition" title="Zoom Out">−</button>
+            <span className="text-xs font-mono-code text-cyan-300 w-12 text-center">{Math.round(zoom * 100)}%</span>
+            <button onClick={zoomIn} className="w-7 h-7 flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold transition" title="Zoom In">+</button>
+            <button onClick={zoomReset} className="px-2 h-7 flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold transition" title="Reset Zoom">100%</button>
+            <button onClick={fitToScreen} className="px-2 h-7 flex items-center justify-center rounded bg-purple-700 hover:bg-purple-600 text-white text-[10px] font-bold transition" title="Fit to Screen">Fit</button>
+          </div>
+
+          </div>
+
+          {/* DEVICE CONFIGURATION AND CLI TERMINAL MODAL */}
+          {configDevice && (
+            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col">
+                
+                {/* Modal Header */}
+                <div className="bg-slate-800 px-6 py-3.5 border-b border-slate-700 flex items-center justify-between">
+                  <div className="flex items-center space-x-3">
+                    <div className="p-2 rounded-lg bg-cyan-950 border border-cyan-700">
+                      <i data-lucide="terminal" className="w-5 h-5 text-cyan-400"></i>
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-white">{configDevice.name} Configuration & CLI</h3>
+                      <p className="text-xs text-slate-400 font-mono-code">Device Type: {configDevice.type.toUpperCase()}</p>
+                    </div>
+                  </div>
+                  <button onClick={() => setConfigDevice(null)} className="text-slate-400 hover:text-white text-lg">✕</button>
+                </div>
+
+                {/* Modal Body */}
+                <div className="p-6 space-y-6">
+                  
+                  {/* Form Controls */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1">IPv4 Address</label>
+                      <input
+                        type="text"
+                        value={configDevice.ip || ''}
+                        onChange={(e) => setConfigDevice({ ...configDevice, ip: e.target.value })}
+                        placeholder="192.168.1.10"
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs font-mono-code text-cyan-300 focus:outline-none focus:border-cyan-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1">Subnet Mask</label>
+                      <input
+                        type="text"
+                        value={configDevice.mask || '255.255.255.0'}
+                        onChange={(e) => setConfigDevice({ ...configDevice, mask: e.target.value })}
+                        placeholder="255.255.255.0"
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs font-mono-code text-cyan-300 focus:outline-none focus:border-cyan-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1">Default Gateway</label>
+                      <input
+                        type="text"
+                        value={configDevice.gateway || ''}
+                        onChange={(e) => setConfigDevice({ ...configDevice, gateway: e.target.value })}
+                        placeholder="192.168.1.1"
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs font-mono-code text-cyan-300 focus:outline-none focus:border-cyan-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Terminal Console */}
+                  <div className="space-y-2">
+                    <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                      <i data-lucide="code" className="w-4 h-4 text-cyan-400"></i> Terminal Diagnostics Console
+                    </span>
+
+                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 h-44 overflow-y-auto crt-screen font-mono-code text-xs space-y-1">
+                      {terminalLogs.map((log, idx) => (
+                        <div key={idx} className={log.startsWith('$') ? 'text-cyan-300 font-bold' : log.includes('Reply from') ? 'text-emerald-400' : 'text-slate-300'}>
+                          {log}
+                        </div>
+                      ))}
+                    </div>
+
+                    <form onSubmit={handleTerminalSubmit} className="flex gap-2">
+                      <input
+                        type="text"
+                        value={cmdInput}
+                        onChange={(e) => setCmdInput(e.target.value)}
+                        placeholder="Type 'ping 192.168.1.11' or 'ipconfig'..."
+                        className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono-code text-cyan-300 focus:outline-none focus:border-cyan-500"
+                      />
+                      <button type="submit" className="bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded-lg text-xs font-bold transition">
+                        Execute
+                      </button>
+                    </form>
+                  </div>
+
+                </div>
+
+                {/* Modal Footer */}
+                <div className="bg-slate-800 px-6 py-3 border-t border-slate-700 flex justify-end space-x-3">
+                  <button onClick={() => setConfigDevice(null)} className="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-700 transition">
+                    Cancel
+                  </button>
+                  <button onClick={saveDeviceConfig} className="bg-cyan-600 hover:bg-cyan-500 text-white px-5 py-2 rounded-lg text-xs font-bold transition">
+                    Save Changes
+                  </button>
+                </div>
+
+              </div>
+            </div>
+          )}
+
+          {/* NETQUEST REGISTER / LOGIN MODAL */}
+          {showAuthModal && (
+            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-slate-900 border border-purple-700/80 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center space-x-3 border-b border-slate-800 pb-3">
+                  <div className="p-2 bg-purple-950 rounded-lg border border-purple-700">
+                    <i data-lucide="user-check" className="w-6 h-6 text-purple-400"></i>
+                  </div>
+                  <div className="flex-1">
+                    <h3 className="text-base font-bold text-white">NetQuest Player Account</h3>
+                    <p className="text-xs text-purple-300">Register or log in to enter the simulator</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                  <button type="button" onClick={() => { setAuthMode('login'); setAuthError(''); }} className={`py-2 rounded-md text-xs font-bold transition ${authMode === 'login' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'}`}>Login</button>
+                  <button type="button" onClick={() => { setAuthMode('register'); setAuthError(''); }} className={`py-2 rounded-md text-xs font-bold transition ${authMode === 'register' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'}`}>Register</button>
+                </div>
+
+                <div>
+                  <h4 className="text-sm font-bold text-white">{authMode === 'register' ? 'Create your account' : 'Welcome back'}</h4>
+                  <p className="text-xs text-slate-400 mt-1">{authMode === 'register' ? 'Create an account before playing NetQuest.' : 'Log in using the email address registered with NetQuest.'}</p>
+                </div>
+
+                <form onSubmit={handleUserLoginSubmit} className="space-y-3">
+                  {authMode === 'register' && (
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1">Username</label>
+                      <input type="text" required minLength="3" maxLength="50" autoComplete="username" value={authInputName} onChange={(e) => setAuthInputName(e.target.value)} placeholder="Choose a username" className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs font-mono-code text-cyan-300 focus:outline-none focus:border-cyan-500" />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Email address</label>
+                    <input type="email" required autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs font-mono-code text-cyan-300 focus:outline-none focus:border-cyan-500" />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Password</label>
+                    <input type="password" required minLength="8" maxLength="72" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder={authMode === 'register' ? 'Create a password (8+ characters)' : 'Enter your password'} className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs font-mono-code text-cyan-300 focus:outline-none focus:border-cyan-500" />
+                  </div>
+
+                  {authMode === 'register' && (
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1">Confirm password</label>
+                      <input type="password" required minLength="8" maxLength="72" autoComplete="new-password" value={authConfirmPassword} onChange={(e) => setAuthConfirmPassword(e.target.value)} placeholder="Re-enter your password" className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs font-mono-code text-cyan-300 focus:outline-none focus:border-cyan-500" />
+                    </div>
+                  )}
+
+                  {authError && <div role="alert" className="bg-rose-950/60 border border-rose-700/70 rounded-lg p-3 text-xs text-rose-300">{authError}</div>}
+
+                  <button type="submit" disabled={authLoading} className="w-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-3 rounded-lg text-xs font-bold shadow-lg">
+                    {authLoading ? 'Please wait...' : authMode === 'register' ? 'Create Account' : 'Login to NetQuest'}
+                  </button>
+                </form>
+
+                <div className="flex items-center justify-between pt-1">
+                  <button type="button" onClick={() => { if (authToken) setShowAuthModal(false); else { setAuthMode('login'); setAuthError(''); } }} className="px-3 py-2 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800">{authToken ? 'Close' : 'Back to Login'}</button>
+                  {authToken && <button type="button" onClick={handleUserLogout} className="px-3 py-2 rounded-lg text-xs font-semibold text-rose-300 hover:bg-rose-950/60">Log out</button>}
+                </div>
+              </div>
+            </div>
+          )}
+
+        </div>
+      );
+    }
+
+    // Mount React App
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<NetQuestApp />);
+  </script>
+</body>
+</html>
